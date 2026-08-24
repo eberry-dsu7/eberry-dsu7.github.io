@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GOVCO — Share Price Board</title>
+<style>
+  :root{
+    --board:#0B1220; --panel:#111B2E; --line:#22314B;
+    --ink:#F5F7FA; --dim:#7C8BA3; --grid:#1B2740;
+    --up:#2FD36B; --down:#FF5252; --tape:#FFB020;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",Menlo,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--board);color:var(--ink);font-family:var(--sans);display:flex;overflow:hidden}
+  aside{width:250px;min-width:250px;border-right:1px solid var(--line);background:var(--panel);padding:12px 10px;display:flex;flex-direction:column;gap:5px;overflow-y:auto}
+  body.hidden-controls aside{display:none}
+  aside .grp{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin:7px 2px 1px}
+  button{font-family:var(--sans);font-size:12.5px;text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--line);background:var(--board);color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  button:hover{border-color:var(--dim)}
+  button:focus-visible{outline:2px solid var(--tape);outline-offset:2px}
+  button.down{color:var(--down)} button.up{color:var(--up)}
+  button.danger{border-color:#5A1F1F;background:#2A1013;color:var(--down);font-weight:600}
+  button.quiet{color:var(--dim)}
+  .keyhint{padding:0 5px;border:1px solid var(--line);border-radius:4px;font-family:var(--mono);font-size:10px;color:var(--dim);text-transform:uppercase}
+  aside .hint{font-size:11px;color:var(--dim);margin-top:auto;padding-top:10px;line-height:1.5}
+  main{flex:1;display:flex;flex-direction:column;min-width:0}
+  header{display:flex;align-items:baseline;gap:16px;padding:18px 30px 8px;border-bottom:1px solid var(--line)}
+  .symbol{font-family:var(--mono);font-weight:700;font-size:28px;letter-spacing:.08em;color:var(--tape);outline:none;border-bottom:1px dashed transparent}
+  .symbol:focus{border-bottom-color:var(--tape)}
+  .cname{font-size:15px;color:var(--dim);letter-spacing:.13em;text-transform:uppercase;outline:none;border-bottom:1px dashed transparent}
+  .cname:focus{border-bottom-color:var(--dim)}
+  .pricerow{display:flex;align-items:flex-end;gap:40px;padding:12px 30px 4px;flex-wrap:wrap}
+  .pricelabel{font-size:12px;letter-spacing:.26em;color:var(--dim);text-transform:uppercase;margin-bottom:6px}
+  .price{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700;font-size:min(13vw,118px);line-height:.95}
+  .price.up{color:var(--up)} .price.down{color:var(--down)}
+  .chg{font-family:var(--mono);font-size:23px;font-weight:600;margin-top:8px}
+  .chg.up{color:var(--up)} .chg.down{color:var(--down)}
+  .stake{margin-left:auto;text-align:right}
+  .stake .pricelabel{margin-bottom:2px}
+  .stakeval{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:40px;font-weight:700}
+  .stake .sub{font-size:12px;color:var(--dim);margin-top:4px}
+  @keyframes flashUp{0%{text-shadow:0 0 0 rgba(47,211,107,0)}30%{text-shadow:0 0 34px rgba(47,211,107,.85)}100%{text-shadow:0 0 0 rgba(47,211,107,0)}}
+  @keyframes flashDown{0%{text-shadow:0 0 0 rgba(255,82,82,0)}30%{text-shadow:0 0 34px rgba(255,82,82,.85)}100%{text-shadow:0 0 0 rgba(255,82,82,0)}}
+  .price.flash-up{animation:flashUp .9s ease-out}
+  .price.flash-down{animation:flashDown .9s ease-out}
+  @media (prefers-reduced-motion: reduce){ .price.flash-up,.price.flash-down{animation:none} }
+  .chartwrap{flex:1;min-height:110px;padding:4px 30px 0}
+  svg{width:100%;height:100%;display:block}
+  .gridline{stroke:var(--grid);stroke-width:1}
+  .axis{font-family:var(--mono);font-size:12px;fill:var(--dim)}
+  .series{fill:none;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round}
+  .marker{stroke:var(--board);stroke-width:2}
+  .tape{border-top:1px solid var(--line);background:var(--panel);padding:9px 30px;font-family:var(--mono);font-size:13px;color:var(--tape);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.03em}
+  .tape .sep{color:var(--dim);margin:0 9px}
+  #toggle{position:fixed;left:10px;bottom:10px;width:30px;height:30px;padding:0;border-radius:50%;font-size:14px;line-height:1;color:var(--dim);background:var(--board);border:1px solid var(--line);opacity:.55;z-index:9;justify-content:center}
+  #toggle:hover{opacity:1}
+</style>
+</head>
+<body>
+<aside id="panel"></aside>
+<main>
+  <header>
+    <span class="symbol" contenteditable="true" spellcheck="false" title="Click to edit">GOVCO</span>
+    <span class="cname" contenteditable="true" spellcheck="false" title="Click to edit">The Corporate Governance Game</span>
+  </header>
+  <div class="pricerow">
+    <div>
+      <div class="pricelabel">Share price</div>
+      <div class="price" id="price">$10.00</div>
+      <div class="chg" id="chg">&plusmn;0.00 (0.0%) since IPO</div>
+    </div>
+    <div class="stake">
+      <div class="pricelabel">Every $100 invested at IPO</div>
+      <div class="stakeval" id="stake">$100</div>
+      <div class="sub">= 10 shares &times; current price. Multiply by your hundreds.</div>
+    </div>
+  </div>
+  <div class="chartwrap"><svg id="chart" preserveAspectRatio="none" aria-label="Share price chart"></svg></div>
+  <div class="tape" id="tape">IPO &mdash; shares issued at $10.00</div>
+</main>
+<button id="toggle" title="Hide or show instructor panel (H)" aria-label="Hide or show instructor panel">&#9881;</button>
+
+<script>
+(function(){
+  "use strict";
+  var START = 10.00;
+
+  // ===== EDIT THE GAME'S MARKET REACTIONS HERE =====
+  // pct: percent change (e.g. -10 means -10%). key: keyboard shortcut.
+  var EVENTS = [
+    {grp:"Hire the CEO"},
+    {key:"q", pct:+4,  btn:"Hired A: the veteran",        tape:"CEO hired: proven veteran"},
+    {key:"w", pct:-4,  btn:"Hired B: the unproven",       tape:"CEO hired: unproven outsider"},
+    {key:"e", pct:+6,  btn:"Hired C: pay-for-performance",tape:"CEO hired: pay only on targets"},
+    {grp:"The jet"},
+    {key:"a", pct:-2,  btn:"Approved as asked",           tape:"Jet approved, no conditions"},
+    {key:"s", pct:+2,  btn:"Approved with conditions",    tape:"Jet approved with conditions"},
+    {key:"d", pct:+1,  btn:"Rejected",                    tape:"Jet request rejected"},
+    {grp:"Conflict #1"},
+    {key:"1", pct:-6,  btn:"Conflict #1 revealed",        tape:"Conflict #1 revealed"},
+    {grp:"The board"},
+    {key:"z", pct:-3,  btn:"CEO takes the chair",         tape:"CEO takes the chairman seat"},
+    {key:"x", pct:+2,  btn:"Chair stays independent",     tape:"Chairman stays independent"},
+    {key:"c", pct:-8,  btn:"CEO selects the 2",            tape:"CEO-selected directors take their seats"},
+    {key:"v", pct:+4,  btn:"Board reps select the 2",      tape:"Elected representatives select new directors"},
+    {grp:"Conflict #2"},
+    {key:"2", pct:-6,  btn:"Conflict #2 revealed",        tape:"Conflict #2 revealed"},
+    {grp:"The auditor"},
+    {key:"b", pct:-4,  btn:"CEO appoints internal audit", tape:"CEO appoints the Director of Internal Audit"},
+    {key:"n", pct:+3,  btn:"Board appoints internal audit",tape:"Board appoints the Director of Internal Audit"},
+    {grp:"Earnings"},
+    {key:"3", pct:+2,  btn:"\u201CMet expectations\u201D reported", tape:"Reported: met expectations"},
+    {key:"4", pct:-20, btn:"Honest miss",                 tape:"Honest miss: 50% below expectations"},
+    {key:"5", pct:-97, btn:"Fraud exposed", danger:true,  tape:"FRAUD EXPOSED \u2014 trading resumes"},
+    {grp:"Nudge"},
+    {key:"6", pct:-5,  btn:"\u22125%",                    tape:"Market reacts"},
+    {key:"7", pct:+5,  btn:"+5%",                         tape:"Market reacts"},
+  ];
+  // =================================================
+
+  // survive a reload: the Web Viewer add-in reloads the page every time the
+  // slide is displayed, which would otherwise snap the price back to $10.00.
+  var KEY="govco.ticker.v1";
+  function save(){ try{ sessionStorage.setItem(KEY, JSON.stringify(events)); }catch(e){} }
+  function load(){
+    try{ var raw=sessionStorage.getItem(KEY); if(!raw) return null;
+         var v=JSON.parse(raw);
+         return (Array.isArray(v) && v.length && typeof v[0].price==="number") ? v : null;
+    }catch(e){ return null; }
+  }
+  var events = load() || [{label:"IPO",price:START}];
+  var elPrice=document.getElementById("price"), elChg=document.getElementById("chg"),
+      elStake=document.getElementById("stake"), elTape=document.getElementById("tape"),
+      svg=document.getElementById("chart"), panel=document.getElementById("panel");
+  var keymap={};
+
+  function fmt(n){ return "$"+n.toFixed(2); }
+  function current(){ return events[events.length-1].price; }
+  function render(direction){
+    var p=current(), d=p-START, pct=(d/START)*100;
+    elPrice.textContent=fmt(p);
+    elPrice.className="price "+(d>=0?"up":"down");
+    if(direction==="up"){elPrice.classList.add("flash-up");setTimeout(function(){elPrice.classList.remove("flash-up");},950);}
+    if(direction==="down"){elPrice.classList.add("flash-down");setTimeout(function(){elPrice.classList.remove("flash-down");},950);}
+    elChg.textContent=(d>=0?"+":"\u2212")+"$"+Math.abs(d).toFixed(2)+" ("+(d>=0?"+":"\u2212")+Math.abs(pct).toFixed(1)+"%) since IPO";
+    elChg.className="chg "+(d>=0?"up":"down");
+    var per100=10*p;
+    elStake.textContent="$"+(per100>=10?per100.toFixed(0):per100.toFixed(2));
+    elStake.style.color=d>=0?"var(--up)":"var(--down)";
+    save();
+    elTape.innerHTML=events.map(function(e){return e.label+" "+fmt(e.price);}).join('<span class="sep">&#9670;</span>');
+    drawChart();
+  }
+  function drawChart(){
+    var w=svg.clientWidth||800,h=svg.clientHeight||240;
+    svg.setAttribute("viewBox","0 0 "+w+" "+h);
+    var padL=56,padR=24,padT=14,padB=22;
+    var maxP=Math.max.apply(null,events.map(function(e){return e.price;}))*1.12, minP=0, n=events.length;
+    var xs=function(i){return n===1?padL:padL+(w-padL-padR)*(i/(n-1));};
+    var ys=function(p){return padT+(h-padT-padB)*(1-(p-minP)/(maxP-minP));};
+    var out="";
+    for(var g=0;g<=4;g++){var gv=minP+(maxP-minP)*g/4,gy=ys(gv);
+      out+='<line class="gridline" x1="'+padL+'" y1="'+gy+'" x2="'+(w-padR)+'" y2="'+gy+'"/>';
+      out+='<text class="axis" x="8" y="'+(gy+4)+'">$'+gv.toFixed(0)+'</text>';}
+    var stroke=current()>=START?"var(--up)":"var(--down)";
+    out+='<polyline class="series" style="stroke:'+stroke+'" points="'+events.map(function(e,i){return xs(i)+","+ys(e.price);}).join(" ")+'"/>';
+    events.forEach(function(e,i){out+='<circle class="marker" cx="'+xs(i)+'" cy="'+ys(e.price)+'" r="5" fill="'+stroke+'"><title>'+e.label+' '+fmt(e.price)+'</title></circle>';});
+    svg.innerHTML=out;
+  }
+  function fire(ev){
+    var mult=1+ev.pct/100;
+    var next=Math.max(0.01,Math.round(current()*mult*100)/100);
+    events.push({label:ev.tape,price:next});
+    render(ev.pct>0?"up":"down");
+  }
+  // build panel
+  EVENTS.forEach(function(ev){
+    if(ev.grp){var s=document.createElement("span");s.className="grp";s.textContent=ev.grp;panel.appendChild(s);return;}
+    var b=document.createElement("button");
+    b.className=ev.danger?"danger":(ev.pct>0?"up":"down");
+    var sign=(ev.pct>0?"+":"\u2212")+Math.abs(ev.pct)+"%";
+    b.innerHTML="<span>"+ev.btn+" "+sign+"</span>"+(ev.key?'<span class="keyhint">'+ev.key+"</span>":"");
+    b.addEventListener("click",function(){fire(ev);});
+    panel.appendChild(b);
+    if(ev.key)keymap[ev.key]=ev;
+  });
+  var g=document.createElement("span");g.className="grp";g.textContent="Admin";panel.appendChild(g);
+  var undoB=document.createElement("button");undoB.className="quiet";undoB.innerHTML="<span>Undo</span><span class='keyhint'>U</span>";
+  undoB.addEventListener("click",function(){if(events.length>1){events.pop();render();}});panel.appendChild(undoB);
+  var resetB=document.createElement("button");resetB.className="quiet";resetB.innerHTML="<span>Reset to IPO</span>";
+  resetB.addEventListener("click",function(){events=[{label:"IPO",price:START}];render();});panel.appendChild(resetB);
+  var hint=document.createElement("span");hint.className="hint";
+  hint.textContent="Press H to hide this panel; keys keep working. Edit reactions in the EVENTS list at the top of this file.";
+  panel.appendChild(hint);
+
+  document.getElementById("toggle").addEventListener("click",function(){document.body.classList.toggle("hidden-controls");drawChart();});
+  document.addEventListener("keydown",function(e){
+    if(e.target.isContentEditable||e.metaKey||e.ctrlKey||e.altKey)return;
+    var k=e.key.toLowerCase();
+    if(k==="h"){document.body.classList.toggle("hidden-controls");drawChart();return;}
+    if(k==="u"){if(events.length>1){events.pop();render();}return;}
+    if(keymap[k])fire(keymap[k]);
+  });
+  window.addEventListener("resize",drawChart);
+  render();
+})();
+</script>
+</body>
+</html>
